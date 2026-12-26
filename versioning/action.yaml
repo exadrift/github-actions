@@ -6,7 +6,7 @@ inputs:
     default: ""
   version-filename:
     description: the absolute or relative path to the version file
-    default: VERSION
+    default: ""
   version-file-type:
     description: a type hint (one of yaml, toml, json, txt), indicating the data type of the file if it's not clearly indicated by the extension
     default: ""
@@ -57,19 +57,58 @@ runs:
     - uses: exadrift/github-actions/install-agent@install-agent-v1
       with:
         tag: ${{ inputs.agent-tag }}
+    - name: resolve version file
+      id: resolve-version-file
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.version-filename }}" ]; then
+          echo "version-filename=${{ inputs.version-filename }}" >> ${GITHUB_OUTPUT}
+          echo "version-file-key=${{ inputs.version-file-key }}" >> ${GITHUB_OUTPUT}
+        else
+          WORKING_DIR="${{ inputs.working-directory }}"
+          if [ -z "${WORKING_DIR}" ]; then
+            WORKING_DIR="."
+          fi
+          for candidate in "VERSION" "Chart.yaml" "pyproject.toml" "package.json"; do
+            if [ -f "${WORKING_DIR}/${candidate}" ]; then
+              case "$candidate" in
+                "VERSION")
+                  echo "version-filename=${candidate}" >> ${GITHUB_OUTPUT}
+                  echo "version-file-key=" >> ${GITHUB_OUTPUT}
+                  ;;
+                "Chart.yaml")
+                  echo "version-filename=${candidate}" >> ${GITHUB_OUTPUT}
+                  echo "version-file-key=version" >> ${GITHUB_OUTPUT}
+                  ;;
+                "pyproject.toml")
+                  echo "version-filename=${candidate}" >> ${GITHUB_OUTPUT}
+                  echo "version-file-key=project.version" >> ${GITHUB_OUTPUT}
+                  ;;
+                "package.json")
+                  echo "version-filename=${candidate}" >> ${GITHUB_OUTPUT}
+                  echo "version-file-key=version" >> ${GITHUB_OUTPUT}
+                  ;;
+              esac
+              echo "resolved version file: ${candidate}"
+              exit 0
+            fi
+          done
+          echo "no version file found in working directory"
+          exit 1
+        fi
     - name: establish version variants
       id: set-outputs
       shell: bash
       run: |
         # first run will exit on failure
-        ${AGENT_BINARY} version-get "${{ inputs.version-filename }}" --key "${{ inputs.version-file-key }}" -w "${{ inputs.working-directory }}"
-        echo "version=$(${AGENT_BINARY} version-get "${{ inputs.version-filename }}" --key "${{ inputs.version-file-key }}" -w "${{ inputs.working-directory }}")" >> ${GITHUB_OUTPUT}
-        echo "version-major=$(${AGENT_BINARY} version-get "${{ inputs.version-filename }}" --key "${{ inputs.version-file-key }}" -w "${{ inputs.working-directory }}" --extract-major-version)" >> ${GITHUB_OUTPUT}
-        echo "version-major-minor=$(${AGENT_BINARY} version-get "${{ inputs.version-filename }}" --key "${{ inputs.version-file-key }}" -w "${{ inputs.working-directory }}" --extract-to-minor-version)" >> ${GITHUB_OUTPUT}
-        echo "version-short-commit-hash=$(${AGENT_BINARY} version-get "${{ inputs.version-filename }}" --key "${{ inputs.version-file-key }}" -w "${{ inputs.working-directory }}" --append-short-commit-hash)" >> ${GITHUB_OUTPUT}
-        echo "version-python-dev=$(${AGENT_BINARY} version-get "${{ inputs.version-filename }}" --key "${{ inputs.version-file-key }}" -w "${{ inputs.working-directory }}" --append-poetry-dev-timestamp)" >> ${GITHUB_OUTPUT}
-        echo "version-npm-dev=$(${AGENT_BINARY} version-get "${{ inputs.version-filename }}" --key "${{ inputs.version-file-key }}" -w "${{ inputs.working-directory }}" --append-npm-short-commit-hash)" >> ${GITHUB_OUTPUT}
-        echo "version-branch=$(${AGENT_BINARY} version-get "${{ inputs.version-filename }}" --key "${{ inputs.version-file-key }}" -w "${{ inputs.working-directory }}" --append-branch)" >> ${GITHUB_OUTPUT}
+        ${AGENT_BINARY} version-get "${{ steps.resolve-version-file.outputs.version-filename }}" --key "${{ steps.resolve-version-file.outputs.version-file-key }}" -w "${{ inputs.working-directory }}"
+        echo "version=$(${AGENT_BINARY} version-get "${{ steps.resolve-version-file.outputs.version-filename }}" --key "${{ steps.resolve-version-file.outputs.version-file-key }}" -w "${{ inputs.working-directory }}")" >> ${GITHUB_OUTPUT}
+        echo "version-major=$(${AGENT_BINARY} version-get "${{ steps.resolve-version-file.outputs.version-filename }}" --key "${{ steps.resolve-version-file.outputs.version-file-key }}" -w "${{ inputs.working-directory }}" --extract-major-version)" >> ${GITHUB_OUTPUT}
+        echo "version-major-minor=$(${AGENT_BINARY} version-get "${{ steps.resolve-version-file.outputs.version-filename }}" --key "${{ steps.resolve-version-file.outputs.version-file-key }}" -w "${{ inputs.working-directory }}" --extract-to-minor-version)" >> ${GITHUB_OUTPUT}
+        echo "version-short-commit-hash=$(${AGENT_BINARY} version-get "${{ steps.resolve-version-file.outputs.version-filename }}" --key "${{ steps.resolve-version-file.outputs.version-file-key }}" -w "${{ inputs.working-directory }}" --append-short-commit-hash)" >> ${GITHUB_OUTPUT}
+        echo "version-python-dev=$(${AGENT_BINARY} version-get "${{ steps.resolve-version-file.outputs.version-filename }}" --key "${{ steps.resolve-version-file.outputs.version-file-key }}" -w "${{ inputs.working-directory }}" --append-poetry-dev-timestamp)" >> ${GITHUB_OUTPUT}
+        echo "version-npm-dev=$(${AGENT_BINARY} version-get "${{ steps.resolve-version-file.outputs.version-filename }}" --key "${{ steps.resolve-version-file.outputs.version-file-key }}" -w "${{ inputs.working-directory }}" --append-npm-short-commit-hash)" >> ${GITHUB_OUTPUT}
+        echo "version-branch=$(${AGENT_BINARY} version-get "${{ steps.resolve-version-file.outputs.version-filename }}" --key "${{ steps.resolve-version-file.outputs.version-file-key }}" -w "${{ inputs.working-directory }}" --append-branch)" >> ${GITHUB_OUTPUT}
     - name: verify the version has not yet been tagged
       shell: bash
       run: |
